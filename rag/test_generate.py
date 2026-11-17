@@ -1,24 +1,31 @@
 
+import traceback
+
 from rag.retrieve import retrieve
 from rag.generate import generate_answer
 
-question = "What is the difference between cohesion and coupling ?"
+question = "What are the primary functions of the network layer?"
 
-chunks = retrieve(
-    question,
-    "data/embedded_chunks.jsonl",
-)
-
-#answer = generate_answer(question, chunks)
-
-
-
-import traceback
+embedded_path = "data/cn_unit_03_embedded.jsonl"
 
 try:
-    answer = generate_answer(question,chunks)
-    print("\nQuestion:", question)
-    print("\nAnswer:\n", answer)
-    
+    chunks = retrieve(question, embedded_path)
+
+    print("\nRetrieved context:")
+    for chunk in chunks:
+        print(
+            f"\nPage: {chunk['page']} | "
+            f"Similarity: {chunk['similarity']:.4f}"
+        )
+        print(chunk["text"][:300])
+
+    answer = generate_answer(question, chunks)
+
+    print("\n" + "=" * 60)
+    print("QUESTION:", question)
+    print("=" * 60)
+    print("\nANSWER:\n", answer)
+
 except Exception:
-    traceback.print_exc()    
+    traceback.print_exc()
+

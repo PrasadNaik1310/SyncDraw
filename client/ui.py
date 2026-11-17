@@ -644,6 +644,7 @@ class SyncDrawUI:
         self.canvas.bind("<Motion>", self.track_mouse)
         self.canvas.bind("<Leave>", self.hide_eraser_cursor)
 
+    
     def build_summary_panel(self):
         pad = THEME["pad"]
 
@@ -659,7 +660,7 @@ class SyncDrawUI:
         panel.pack_propagate(False)
         self.summary_panel = panel
 
-        # Online users (presence data from PRESENCE_UPDATE).
+        # Online users
         title_row = ctk.CTkFrame(panel, fg_color="transparent")
         title_row.pack(fill="x", padx=14, pady=(12, 2))
 
@@ -686,14 +687,17 @@ class SyncDrawUI:
         )
         self.online_list.pack(fill="x", padx=14)
 
-        ctk.CTkFrame(panel, height=1, fg_color=THEME["divider"]).pack(fill="x", padx=14, pady=(12, 0))
+        ctk.CTkFrame(
+            panel, height=1, fg_color=THEME["divider"]
+        ).pack(fill="x", padx=14, pady=(12, 0))
 
+        # Panel heading and hide button
         top = ctk.CTkFrame(panel, fg_color="transparent")
-        top.pack(fill="x", padx=14, pady=(10, 0))
+        top.pack(fill="x", padx=14, pady=(10, 8))
 
         ctk.CTkLabel(
             top,
-            text="✨ AI Summary",
+            text="✨ AI Assistant",
             font=font("font_title", "bold"),
             text_color=THEME["text"],
         ).pack(side="left")
@@ -713,15 +717,119 @@ class SyncDrawUI:
         hide.pack(side="right")
         Tooltip(hide, "Hide panel")
 
+        # Tabs
+        tabs = ctk.CTkFrame(panel, fg_color="transparent")
+        tabs.pack(fill="x", padx=14, pady=(0, 10))
+        tabs.grid_columnconfigure((0, 1), weight=1)
+
+        self.chat_tab_button = ctk.CTkButton(
+            tabs,
+            text="Ask AI",
+            height=32,
+            corner_radius=THEME["radius_small"],
+            fg_color=THEME["accent"],
+            hover_color=THEME["accent_hover"],
+            text_color="white",
+            font=font("font_small", "bold"),
+            command=lambda: self.show_assistant_tab("chat"),
+        )
+        self.chat_tab_button.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+
+        self.summary_tab_button = ctk.CTkButton(
+            tabs,
+            text="Board Summary",
+            height=32,
+            corner_radius=THEME["radius_small"],
+            fg_color="transparent",
+            hover_color=THEME["hover"],
+            text_color=THEME["text"],
+            font=font("font_small", "bold"),
+            command=lambda: self.show_assistant_tab("summary"),
+        )
+        self.summary_tab_button.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        # Chat tab
+        self.chat_tab_content = ctk.CTkFrame(
+            panel, fg_color="transparent"
+        )
+        self.chat_tab_content.pack(
+            fill="both", expand=True, padx=14, pady=(0, 12)
+        )
+
         ctk.CTkLabel(
-            panel,
+            self.chat_tab_content,
+            text="Ask questions about the uploaded lecture notes.",
+            text_color=THEME["muted"],
+            font=font("font_small"),
+            wraplength=250,
+            justify="left",
+        ).pack(fill="x", pady=(0, 8))
+
+        self.chat_history = ctk.CTkTextbox(
+            self.chat_tab_content,
+            wrap="word",
+            corner_radius=10,
+            fg_color=THEME["card"],
+            border_width=0,
+            font=font("font_small"),
+        )
+        self.chat_history.pack(fill="both", expand=True)
+        self.chat_history.configure(state="disabled")
+
+        self.chat_status = ctk.CTkLabel(
+            self.chat_tab_content,
+            text="",
+            text_color=THEME["accent"],
+            font=font("font_small"),
+            anchor="w",
+        )
+        self.chat_status.pack(fill="x", pady=(5, 2))
+
+        self.chat_input = ctk.CTkEntry(
+            self.chat_tab_content,
+            placeholder_text="Ask a question...",
+            height=38,
+            corner_radius=THEME["radius_small"],
+            font=font("font_small"),
+        )
+        self.chat_input.pack(fill="x", pady=(4, 6))
+        self.chat_input.bind(
+            "<Return>",
+            lambda _event: self.send_chat_question(),
+        )
+
+        self.chat_send_button = ctk.CTkButton(
+            self.chat_tab_content,
+            text="Send",
+            height=36,
+            corner_radius=THEME["radius_small"],
+            fg_color=THEME["accent"],
+            hover_color=THEME["accent_hover"],
+            font=font("font_body", "bold"),
+            command=self.send_chat_question,
+        )
+        self.chat_send_button.pack(fill="x")
+
+        self.add_chat_message(
+            "SyncDraw AI",
+            "Hi! Ask me anything about the uploaded lecture document.",
+        )
+
+        # Board Summary tab. Keep the existing widget references because
+        # client/main.py uses them for the TCP summary workflow.
+        self.summary_tab_content = ctk.CTkFrame(
+            panel, fg_color="transparent"
+        )
+
+        ctk.CTkLabel(
+            self.summary_tab_content,
             text="Gemini describes what's on the board.",
             text_color=THEME["muted"],
             font=font("font_small"),
-        ).pack(padx=14, anchor="w")
+        ).pack(padx=0, anchor="w", pady=(0, 8))
 
         self.summary_button = ctk.CTkButton(
-            panel,
+            self.summary_tab_content,
             text="Summarize board",
             height=38,
             corner_radius=THEME["radius_small"],
@@ -730,24 +838,23 @@ class SyncDrawUI:
             font=font("font_body", "bold"),
             command=self.request_summary,
         )
-        self.summary_button.pack(fill="x", padx=14, pady=(12, 2))
+        self.summary_button.pack(fill="x", pady=(4, 2))
 
-        # Animated "Summarizing..." indicator.
         self.summary_status = ctk.CTkLabel(
-            panel,
+            self.summary_tab_content,
             text="",
             height=20,
             text_color=THEME["accent"],
             font=font("font_small", "bold"),
         )
-        self.summary_status.pack(padx=14, anchor="w")
+        self.summary_status.pack(anchor="w")
 
         self.summary_card = ctk.CTkFrame(
-            panel,
+            self.summary_tab_content,
             corner_radius=10,
             fg_color=THEME["card"],
         )
-        self.summary_card.pack(fill="both", expand=True, padx=14, pady=(2, 14))
+        self.summary_card.pack(fill="both", expand=True, pady=(2, 0))
 
         self.summary_text = ctk.CTkTextbox(
             self.summary_card,
@@ -768,6 +875,45 @@ class SyncDrawUI:
         self.summary_footer.pack(fill="x", padx=12, pady=(0, 8))
 
         self.show_summary_card("hint", SUMMARY_HINT)
+
+    def show_assistant_tab(self, tab):
+        if tab == "chat":
+            self.summary_tab_content.pack_forget()
+            self.chat_tab_content.pack(
+                fill="both", expand=True, padx=14, pady=(0, 12)
+            )
+            self.chat_tab_button.configure(
+                fg_color=THEME["accent"],
+                text_color="white",
+            )
+            self.summary_tab_button.configure(
+                fg_color="transparent",
+                text_color=THEME["text"],
+            )
+            self.chat_input.focus_set()
+
+        else:
+            self.chat_tab_content.pack_forget()
+            self.summary_tab_content.pack(
+                fill="both", expand=True, padx=14, pady=(0, 12)
+            )
+            self.summary_tab_button.configure(
+                fg_color=THEME["accent"],
+                text_color="white",
+            )
+            self.chat_tab_button.configure(
+                fg_color="transparent",
+                text_color=THEME["text"],
+            )
+
+    def add_chat_message(self, sender, message):
+        self.chat_history.configure(state="normal")
+        self.chat_history.insert(
+            "end",
+            f"\n{sender}\n{message}\n\n",
+        )
+        self.chat_history.see("end")
+        self.chat_history.configure(state="disabled")
 
     def build_toast(self):
         self.toast = ctk.CTkFrame(

@@ -5,7 +5,9 @@ import tkinter as tk
 import queue
 import uuid
 import time
-
+import json
+import urllib.request
+import urllib.error
 import customtkinter as ctk
 
 from common.protocol import send_message, recv_message
@@ -53,6 +55,9 @@ class SyncDrawClient(SyncDrawUI):
         self.summary_pending = False
         self.summary_timeout_id = None
         self.last_summary = None
+
+        # Document RAG chat state.
+        self.chat_pending = False
 
         # Role from the server. Everyone starts as viewer; the role only
         # changes when a ROLE_UPDATE arrives.
@@ -395,6 +400,94 @@ class SyncDrawClient(SyncDrawUI):
 
         self.refresh_version()
         self.root.after(50, self.process_messages)
+
+    def send_chat_question(self):
+        """Submit the student's question to the local document RAG API."""
+        if self.chat_pending:
+            return
+
+        question = self.chat_input.get().strip()
+        if not question:
+            return
+
+        self.chat_input.delete(0, "end")
+        self.add_chat_message("You", question)
+
+        self.chat_pending = True
+        self.chat_send_button.configure(state="disabled")
+        self.chat_status.configure(text="Thinking...")
+
+        threading.Thread(
+            target=self._ask_rag_api,
+            args=(question,),
+            daemon=True,
+        ).start()
+
+    def _ask_rag_api(self, question):
+        """Call the local RAG API in a worker thread; never block the GUI."""
+        try:
+            payload = json.dumps({"question": question}).encode("utf-8")
+            request = urllib.request.Request(
+                "http://127.0.0.1:8000/ask",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+
+            with urllib.request.urlopen(request, timeout=120) as response:
+                result = json.loads(response.read().decode("utf-8"))
+
+            answer = result.get("answer", "No answer was returned.")
+            sources = result.get("sources", [])
+            self.root.after(
+                0,
+                lambda: self._finish_chat(answer, sources, None),
+            )
+
+        except urllib.error.HTTPError as exc:
+            try:
+                details = exc.read().decode("utf-8")
+                error = json.loads(details).get("detail", str(exc))
+            except Exception:
+                error = str(exc)
+
+            self.root.after(
+                0,
+                lambda error=error: self._finish_chat(None, [], error),
+            )
+
+        except Exception as exc:
+            error = str(exc)
+            self.root.after(
+                0,
+                lambda error=error: self._finish_chat(None, [], error),
+            )
+
+    def _finish_chat(self, answer, sources, error):
+        """Update chat widgets after the API request finishes."""
+        self.chat_pending = False
+        self.chat_send_button.configure(state="normal")
+        self.chat_status.configure(text="")
+
+        if error:
+            self.add_chat_message(
+                "SyncDraw AI",
+                "I couldn't reach the document assistant. "
+                "Make sure the RAG API is running on this computer.\n\n"
+                f"Details: {error}",
+            )
+            return
+
+        self.add_chat_message("SyncDraw AI", answer or "No answer was returned.")
+
+        if sources:
+            source_lines = []
+            for source in sources:
+                document = source.get("document", "Document")
+                page = source.get("page", "?")
+                source_lines.append(f"{document} — page {page}")
+
+            self.add_chat_message("Sources", "\n".join(source_lines))
 
     def request_summary(self):
         if self.summary_pending:
