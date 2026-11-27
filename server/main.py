@@ -24,8 +24,8 @@ except ImportError as exc:
     summarizer = None
     print(f"Board summary disabled (missing package: {exc.name})")
 
-HOST = "0.0.0.0"
-PORT = 8765
+HOST = os.environ.get("SYNCDRAW_BIND_HOST", "0.0.0.0").strip() or "0.0.0.0"
+PORT = int(os.environ.get("SYNCDRAW_SERVER_PORT", "8765"))
 
 # Eraser ops are stored with the canvas background colour.
 BACKGROUND_COLOR = "#FFFFFF"
@@ -113,7 +113,17 @@ def safe_send(conn, info, message, wait=-1):
 # Role is bound to the connection (socket), never to the client ID,
 # which the client chooses itself. Guarded by state_lock.
 admin_conn = None
-ADMIN_PIN = os.environ.get("ADMIN_PIN", "").strip()  # empty = no PIN
+ADMIN_PIN = os.environ.get("ADMIN_PIN", "").strip()
+ADMIN_PIN_MIN_LENGTH = 16
+
+
+def validate_startup_config():
+    """Fail closed: never start with unauthenticated one-click admin access."""
+    if len(ADMIN_PIN) < ADMIN_PIN_MIN_LENGTH:
+        raise RuntimeError(
+            "ADMIN_PIN is required and must contain at least "
+            f"{ADMIN_PIN_MIN_LENGTH} characters. Set it in the server .env file."
+        )
 VIEW_ONLY_ERROR = {
     "type": "ERROR",
     "message": "View-only: only the admin can draw",
@@ -652,13 +662,15 @@ def handle_client(conn, address):
 
 
 def main():
+    validate_startup_config()
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind((HOST, PORT))
         server.listen()
 
         print(f"SyncDraw server listening on {HOST}:{PORT}")
-        print(f"Admin PIN: {'required' if ADMIN_PIN else 'not set (one-click admin)'}")
+        print("Admin PIN: required")
 
         while True:
             conn, address = server.accept()
