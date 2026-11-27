@@ -6,16 +6,24 @@ import queue
 import uuid
 import time
 import json
+import os
+from pathlib import Path
 import urllib.request
 import urllib.error
 import customtkinter as ctk
+from dotenv import load_dotenv
 
 from common.protocol import send_message, recv_message
 from client.theme import THEME
 from client.ui import SyncDrawUI, ask_confirm, ask_name, ask_pin
 
-HOST = "100.58.121.152"
-PORT = 8765
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(PROJECT_ROOT / ".env")
+
+# Override these in the client machine's .env for remote deployments.
+HOST = os.getenv("SYNCDRAW_SERVER_HOST", "127.0.0.1").strip() or "127.0.0.1"
+PORT = int(os.getenv("SYNCDRAW_SERVER_PORT", "8765"))
+RAG_API_URL = os.getenv("SYNCDRAW_RAG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 CLIENT_ID = f"client_{uuid.uuid4().hex[:8]}"
 
 # Eraser strokes are drawn in the canvas background colour.
@@ -428,7 +436,7 @@ class SyncDrawClient(SyncDrawUI):
         try:
             payload = json.dumps({"question": question}).encode("utf-8")
             request = urllib.request.Request(
-                "http://127.0.0.1:8000/ask",
+                f"{RAG_API_URL}/ask",
                 data=payload,
                 headers={"Content-Type": "application/json"},
                 method="POST",
