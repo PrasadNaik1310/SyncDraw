@@ -9,6 +9,10 @@ from common.protocol import send_message, recv_message
 HOST = "127.0.0.1"
 PORT = 8765
 BACKGROUND_COLOR = "#FFFFFF"
+ADMIN_PIN = os.environ.get("ADMIN_PIN", "").strip()
+
+if len(ADMIN_PIN) < 16:
+    raise RuntimeError("Set ADMIN_PIN (at least 16 characters) to match the running server.")
 
 
 def recv(sock):
@@ -34,8 +38,8 @@ def main():
     b, _ = connect("eraser_test_B")
     start = snap_a["version"]
 
-    # Only the admin may draw. Set ADMIN_PIN in the shell if the server uses one.
-    send_message(a, {"type": "ADMIN_REQUEST", "pin": os.environ.get("ADMIN_PIN", "")})
+    # Admin access requires the same shared secret configured on the server.
+    send_message(a, {"type": "ADMIN_REQUEST", "pin": ADMIN_PIN})
     for sock in (a, b):
         role = recv(sock)
         assert role["type"] == "ROLE_UPDATE" and role["admin_id"] == "eraser_test_A", role
