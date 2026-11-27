@@ -22,7 +22,7 @@ from common.protocol import send_message, recv_message
 HOST = "127.0.0.1"
 PORT = 8765
 ROOT = Path(__file__).resolve().parent.parent
-TEST_PIN = "pin-7391"
+TEST_PIN = "syncdraw-admin-test-pin-2026"
 VIEW_ONLY = "View-only: only the admin can draw"
 
 
@@ -40,7 +40,14 @@ def start_server(admin_pin, log_file):
 
     # Explicit env values win over .env (python-dotenv does not override).
     # An empty GEMINI_API_KEY guarantees no real Gemini call.
-    env = dict(os.environ, ADMIN_PIN=admin_pin, GEMINI_API_KEY="", PYTHONUNBUFFERED="1")
+    env = dict(
+        os.environ,
+        ADMIN_PIN=admin_pin,
+        GEMINI_API_KEY="",
+        PYTHONUNBUFFERED="1",
+        SYNCDRAW_BIND_HOST="127.0.0.1",
+        SYNCDRAW_SERVER_PORT="8765",
+    )
     proc = subprocess.Popen(
         [sys.executable, "-m", "server.main"],
         cwd=ROOT,
@@ -97,7 +104,7 @@ def of_type(messages, msg_type):
 
 
 class ServerTestCase(unittest.TestCase):
-    ADMIN_PIN = ""
+    ADMIN_PIN = TEST_PIN
 
     @classmethod
     def setUpClass(cls):
@@ -126,7 +133,7 @@ class ServerTestCase(unittest.TestCase):
         self.clients.append(c)
         return c
 
-    def make_admin(self, c, pin=None):
+    def make_admin(self, c, pin=TEST_PIN):
         message = {"type": "ADMIN_REQUEST"}
         if pin is not None:
             message["pin"] = pin
@@ -138,15 +145,15 @@ class ServerTestCase(unittest.TestCase):
         return self.connect().snapshot["version"]
 
 
-class TestRolesNoPin(ServerTestCase):
-    ADMIN_PIN = ""
+class TestRolesWithRequiredPin(ServerTestCase):
+    ADMIN_PIN = TEST_PIN
 
     def test_01_new_client_is_viewer(self):
         a = self.connect()
         self.assertEqual(a.first_role["type"], "ROLE_UPDATE")
         self.assertEqual(a.first_role["role"], "viewer")
         self.assertIsNone(a.first_role["admin_id"])
-        self.assertFalse(a.first_role["pin_required"])
+        self.assertTrue(a.first_role["pin_required"])
 
     def test_02_viewer_draw_rejected(self):
         a, b = self.connect(), self.connect()
@@ -159,7 +166,7 @@ class TestRolesNoPin(ServerTestCase):
 
     def test_03_grant_broadcast(self):
         a, b, c = self.connect(), self.connect(), self.connect()
-        a.send({"type": "ADMIN_REQUEST"})
+        a.send({"type": "ADMIN_REQUEST", "pin": TEST_PIN})
         ra = of_type(a.collect(), "ROLE_UPDATE")
         rb = of_type(b.collect(), "ROLE_UPDATE")
         rc = of_type(c.collect(), "ROLE_UPDATE")
@@ -171,7 +178,7 @@ class TestRolesNoPin(ServerTestCase):
         a, b = self.connect(), self.connect()
         self.make_admin(a)
         b.collect()
-        b.send({"type": "ADMIN_REQUEST"})
+        b.send({"type": "ADMIN_REQUEST", "pin": TEST_PIN})
         mb, ma = b.collect(), a.collect()
         self.assertEqual(of_type(mb, "ERROR")[0]["message"], f"Admin already taken by {a.id}")
         self.assertEqual(of_type(mb + ma, "ROLE_UPDATE"), [])
@@ -214,7 +221,7 @@ class TestRolesNoPin(ServerTestCase):
 
             def request(c):
                 barrier.wait()
-                c.send({"type": "ADMIN_REQUEST"})
+                c.send({"type": "ADMIN_REQUEST", "pin": TEST_PIN})
 
             threads = [threading.Thread(target=request, args=(c,)) for c in (a, b)]
             for t in threads:
@@ -236,9 +243,16 @@ class TestRolesNoPin(ServerTestCase):
             self.clients.clear()
             time.sleep(0.3)
 
-    def test_09_no_pin_one_click(self):
+    def test_09_missing_pin_is_rejected(self):
         a = self.connect()
-        self.make_admin(a)  # no "pin" field at all
+        a.send({"type": "ADMIN_REQUEST"})
+        messages = a.collect()
+        self.assertEqual(
+            of_type(messages, "ERROR"),
+            [{"type": "ERROR", "message": "Wrong admin PIN"}],
+        )
+        self.assertEqual(of_type(messages, "ROLE_UPDATE"), [])
+        self.make_admin(a)
 
     def test_10_spoofed_client_id(self):
         a = self.connect()
