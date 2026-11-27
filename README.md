@@ -1,6 +1,6 @@
 # SyncDraw
 
-**A real-time collaborative whiteboard with document-grounded AI assistance.**
+**Real-time collaborative whiteboard over TCP with server-ordered versioning, snapshot recovery, and document RAG.**
 
 SyncDraw is a desktop collaboration application where a group can work on a shared whiteboard through a central TCP server. It combines ordered drawing synchronization, role-controlled board operations, reconnect-and-resynchronize support, AI board summarization, and a separate document-based Retrieval-Augmented Generation (RAG) assistant.
 
@@ -19,12 +19,12 @@ SyncDraw is a desktop collaboration application where a group can work on a shar
 ### Roles and access
 - New connections join as viewers.
 - A single connected client can hold the admin role at a time.
-- Admin access can optionally be protected by a shared PIN configured on the server.
+- Admin access always requires a server-configured shared PIN of at least 16 characters.
 - Only the admin can draw, undo, or clear the board.
 - Board summarization is available to connected clients and is rate-limited per client.
 
 ### Synchronization and recovery
-- Board-changing operations are assigned monotonically increasing version numbers by the server.
+- Board-changing operations receive monotonically increasing version numbers assigned by the server. This is a server-side counter, not a Lamport clock or a version-control system.
 - Clients apply only the next expected version.
 - If a client detects a version gap, it requests a fresh snapshot.
 - Reconnecting clients send their last known version and receive the current board snapshot.
@@ -181,9 +181,12 @@ SyncDraw/
 │   ├── test_presence_undo.py
 │   ├── test_protocol.py
 │   └── test_roles.py
+├── docs/
+│   ├── development-notes/
+│   └── network-captures/
 ├── .env.example
-├── requirements.txt
-└── CNUnit03.pdf
+├── .env.server.example
+└── requirements.txt
 ```
 
 ## Getting started
@@ -223,7 +226,33 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 2. Configure server and AI settings
+### 2. Configure the server
+
+On the server machine, copy the server-only template:
+
+```bash
+cp .env.server.example .env
+```
+
+Generate a fresh admin secret with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Put the generated value in the server `.env` as `ADMIN_PIN`, replacing the placeholder. Never deploy with the example placeholder. The server will fail to start if the secret is missing or shorter than 16 characters. Keep this server-side file private.
+
+### 3. Configure each desktop client
+
+On every client machine, copy the client template:
+
+```bash
+cp .env.example .env
+```
+
+Set `SYNCDRAW_SERVER_HOST` to `127.0.0.1` when the server is local, or to the reachable server DNS name/IP for remote clients. Set `SYNCDRAW_SERVER_PORT` if needed. The RAG endpoint is configurable through `SYNCDRAW_RAG_API_URL` and defaults to `http://127.0.0.1:8000`. The client file contains no admin secret.
+
+### 4. Configure server and AI settings
 
 Copy the example environment file:
 
@@ -250,13 +279,13 @@ ADMIN_PIN=choose_a_shared_pin
 - `ADMIN_PIN` is optional. When it is empty, a client can request admin access without a PIN. When set, the same PIN is required to become admin.
 - Keep `.env` private. Never commit API keys or real PINs.
 
-### 3. Configure the TCP server address
+### 5. Configure the TCP server address
 
-The client currently defines its server address in `client/main.py` using the `HOST` and `PORT` constants. Before launching clients on other machines, change `HOST` to the reachable IP address or hostname of the computer running the server. The current default in the source is a deployment-specific address and may not be valid for your environment.
+The client reads its target from `SYNCDRAW_SERVER_HOST` and `SYNCDRAW_SERVER_PORT` in its local `.env`. No deployment-specific server address is embedded in source code.
 
 The server listens on TCP port `8765` on all interfaces. Allow that port through the server's host firewall and cloud security group only for the client networks that need access.
 
-### 4. Start the TCP server
+### 6. Start the TCP server
 
 From the repository root, in the configured virtual environment:
 
@@ -266,19 +295,19 @@ python -m server.main
 
 The server listens on `0.0.0.0:8765`.
 
-### 5. Prepare the document index
+### 7. Prepare the document index
 
-The repository includes `CNUnit03.pdf` and an embedded JSONL index at `data/cn_unit_03_embedded.jsonl`. If you want to rebuild the index from the included PDF, run these commands from the repository root:
+The repository includes `data/CNUnit03.pdf` and an embedded JSONL index at `data/cn_unit_03_embedded.jsonl`. If you want to rebuild the index from the included PDF, run these commands from the repository root:
 
 ```bash
-python -m rag.extract CNUnit03.pdf data/cn_unit_03_extracted.jsonl
+python -m rag.extract data/CNUnit03.pdf data/cn_unit_03_extracted.jsonl
 python -m rag.chunk data/cn_unit_03_extracted.jsonl data/cn_unit_03_chunks.jsonl
 python -m rag.embed data/cn_unit_03_chunks.jsonl data/cn_unit_03_embedded.jsonl
 ```
 
 The embedding step downloads/loads the Sentence Transformers model and can take time, especially on CPU. The API currently reads the fixed path `data/cn_unit_03_embedded.jsonl`; write your generated index to that path or update `EMBEDDED_DATA_PATH` in `rag/api.py`.
 
-### 6. Start the RAG API
+### 8. Start the RAG API
 
 Run this on the same computer as the desktop client that will use document chat:
 
@@ -294,9 +323,9 @@ curl http://127.0.0.1:8000/health
 
 The desktop client currently calls the RAG service at `http://127.0.0.1:8000`. If the API is not running locally, the whiteboard can still be used, but document chat will not be available from that client.
 
-### 7. Launch a desktop client
+### 9. Launch a desktop client
 
-On each client machine, activate the virtual environment, ensure `HOST` in `client/main.py` points to the TCP server, and run:
+On each client machine, activate the virtual environment, ensure `SYNCDRAW_SERVER_HOST` in the client `.env` points to the TCP server, and run:
 
 ```bash
 python -m client.main
@@ -326,7 +355,7 @@ The current whiteboard server V1 has been deployed on AWS EC2. For a deployment 
 
 ### Security considerations
 
-The current whiteboard transport is plain TCP; TLS is not implemented in the repository's socket protocol. Do not expose it to untrusted networks or send sensitive content over it without adding an appropriate secure transport layer and reviewing the deployment. The optional shared admin PIN is a simple role gate, not a full user identity or account system.
+The current whiteboard transport is plain TCP; TLS is not implemented. Restrict inbound access to trusted networks (or use a VPN) and do not send sensitive information over untrusted networks. The mandatory shared admin PIN is a role gate, not a full user identity or account system. Set it to a unique random secret on the deployed EC2 server.
 
 ## Current limitations
 
@@ -334,7 +363,7 @@ The current whiteboard transport is plain TCP; TLS is not implemented in the rep
 - Large-snapshot chunking is not implemented; protocol messages are limited to 1 MB.
 - The RAG pipeline indexes document text and does not currently retrieve live whiteboard context or complete session history.
 - The RAG index is stored in JSONL files rather than a dedicated vector database.
-- The client currently hardcodes the TCP server address and the local RAG endpoint in source code.
+- Server and RAG endpoints are configurable through client environment variables; the RAG API defaults to localhost.
 - The TCP protocol does not currently provide TLS encryption.
 
 ## Roadmap
