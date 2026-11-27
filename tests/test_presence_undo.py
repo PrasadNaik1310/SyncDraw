@@ -16,6 +16,7 @@ from common.protocol import send_message, recv_message
 from tests.test_roles import start_server
 
 VERSIONED = ("DRAW_UPDATE", "UNDO_UPDATE", "CLEAR_UPDATE")
+TEST_PIN = "syncdraw-admin-test-pin-2026"
 PALETTE = {
     "#E11D48", "#EA580C", "#CA8A04", "#16A34A", "#0D9488",
     "#0284C7", "#4F46E5", "#9333EA", "#DB2777", "#65A30D",
@@ -85,7 +86,7 @@ class TestPresenceUndo(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.log = tempfile.TemporaryFile(mode="w+")
-        cls.proc = start_server("", cls.log)
+        cls.proc = start_server(TEST_PIN, cls.log)
 
     @classmethod
     def tearDownClass(cls):
@@ -113,7 +114,7 @@ class TestPresenceUndo(unittest.TestCase):
         return self.connect().snapshot["version"]
 
     def admin(self, c):
-        c.send({"type": "ADMIN_REQUEST"})
+        c.send({"type": "ADMIN_REQUEST", "pin": TEST_PIN})
         role, _ = c.wait_for("ROLE_UPDATE")
         self.assertEqual(role["role"], "admin")
         c.collect(0.3)
@@ -145,7 +146,7 @@ class TestPresenceUndo(unittest.TestCase):
             self.assertNotIn(c.id, last_presence(other.collect(1)))
 
         # Role change -> presence shows the admin.
-        a.send({"type": "ADMIN_REQUEST"})
+        a.send({"type": "ADMIN_REQUEST", "pin": TEST_PIN})
         for other in (a, b, d):
             self.assertEqual(last_presence(other.collect())[a.id]["role"], "admin")
 
